@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pomodoro Timer</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #f8f9fa;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+      padding: 10px;
+    }
+
+  .container {
+    background: #fff;
+    padding: 20px;
+    border-radius: 15px;
+    box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    text-align: center;
+    width: 100%;
+    max-width: 350px;
+    box-sizing: border-box;
+    border: 2px solid black;
+  }
+
+  h1 {
+    margin-bottom: 15px;
+    font-size: clamp(20px, 5vw, 28px);
+  }
+
+  #mode {
+    font-size: clamp(16px, 4vw, 24px);
+    margin-bottom: 10px;
+  }
+
+  #timer {
+    font-family: 'Courier New', monospace;
+    font-size: clamp(40px, 15vw, 80px);
+    font-weight: bold;
+    margin: 20px 0;
+    transition: color 0.3s ease;
+  }
+
+  .pomodoro {
+    color: #e74c3c;
+  }
+  .break {
+    color: #27ae60;
+  }
+  .long_break {
+    color: #2980b9;
+  }
+
+  button {
+    font-size: clamp(14px, 3.5vw, 18px);
+    margin: 5px;
+    padding: 10px 20px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+    text-transform: uppercase;
+    color: white;
+    flex: 1;
+  }
+
+  button:hover {
+    opacity: 0.9;
+  }
+  button.start {
+    background-color: #27ae60;
+  }
+  button.pause {
+    background-color: #f39c12;
+  }
+  button.reset {
+    background-color: #c0392b;
+  }
+  button.tip {
+    background-color: #2980b9;
+  }
+  button.mute {
+    background-color: #333;
+  }
+
+  #pomodoros {
+    font-size: clamp(14px, 3vw, 20px);
+    margin: 10px 0;
+  }
+
+  #tip {
+    color: #555;
+    font-style: italic;
+    font-weight: bold;
+    margin-top: 20px;
+    transition: opacity 0.5s ease;
+  }
+
+  .progress-bar {
+    width: 100%;
+    background: #ddd;
+    border-radius: 8px;
+    overflow: hidden;
+    margin-top: 20px;
+    height: 10px;
+  }
+
+  .progress {
+    height: 100%;
+    width: 0%;
+    background: #27ae60;
+    transition: width 0.3s linear;
+  }
+
+  /* Stacks buttons vertically on small screens */
+  @media (max-width: 700px) {
+    button {
+      display: block;
+      width: 100%;
+      margin: 5px 0;
+    }
+  }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Pomodoro Timer</h1>
+    <div id="mode">Mode: Pomodoro</div>
+    <div id="timer" class="pomodoro">25:00</div>
+
+    <button class="start" onclick="startTimer()">Start</button>
+    <button class="pause" onclick="pauseTimer()">Pause/Resume</button>
+    <button class="reset" onclick="resetTimer()">Reset</button>
+
+    <div id="pomodoros">Pomodoros completed: 0</div>
+    <div class="progress-bar">
+      <div id="progress" class="progress"></div>
+    </div>
+    <div id="tip">Tip: Stay productive!</div>
+    <button class="tip" onclick="getNewTip()">New Tip</button>
+    <button id="muteBtn" class="mute">Mute Alarm</button>
+  </div>
+
+  <audio id="timerSound" src="/static/alarm.wav"></audio>
+
+  <script>
+    // Gets alarm sound element, mute button
+    const timerSound = document.getElementById('timerSound');
+    const muteBtn = document.getElementById('muteBtn');
+
+    // Variables to track timer state
+    let paused = false;
+    let soundAllowed = false;
+    let lastRemainingSeconds = null;
+    let isMuted = false;
+
+    // Mute Button
+    muteBtn.addEventListener('click', () => {
+    isMuted = !isMuted; // Toggle mute state
+    timerSound.muted = isMuted; // Mute/unmute audio
+    // Update button status
+    muteBtn.textContent = isMuted ? 'Unmute Alarm' : 'Mute Alarm';
+    });
+
+    // Unlock sound on user click (in case browser blocks sound)
+    document.body.addEventListener('click', () => {
+      if (!soundAllowed) {
+        soundAllowed = true;
+        const sound = document.getElementById('timerSound');
+        sound.play().then(() => {
+          sound.pause(); // Stop sound
+          sound.currentTime = 0; // Reset to start
+        }).catch(() => { // Failed to play
+        });
+      }
+    }, { once: true });
+
+    // Fetch, Update Timer
+    function updateStatus() {
+      fetch('/status') // Asks server for current timer info
+        .then(res => res.json()) // Convert to JSON format
+        .then(data => {
+          // Get DOM element for display
+          const modeElement = document.getElementById('mode');
+          const timerElement = document.getElementById('timer');
+          const progressElement = document.getElementById('progress');
+
+          // Update mode status
+          modeElement.textContent = 'Mode: ' + capitalize(data.mode.replace('_', ' '));
+
+          // Update countdown text
+          timerElement.textContent = data.time;
+
+          // Reset timer text, set colour based on mode
+          timerElement.className = '';
+          if (data.mode === 'pomodoro') timerElement.classList.add('pomodoro');
+          else if (data.mode === 'break') timerElement.classList.add('break');
+          else if (data.mode === 'long_break') timerElement.classList.add('long_break');
+
+          // Update pomodoro counter
+          document.getElementById('pomodoros').textContent = 'Pomodoros completed: ' + data.pomodoros;
+
+          // Update tip display
+          const tipElement = document.getElementById('tip');
+          tipElement.textContent = 'Tip: ' + data.tip;
+
+          // Update progress bar width
+          if (data.total_seconds && data.remaining_seconds !== undefined) {
+            const progress = ((data.total_seconds - data.remaining_seconds) / data.total_seconds) * 100;
+            progressElement.style.width = progress + '%';
+
+            // Play alarm when timer hits zero (req. user interaction on page)
+            if (data.remaining_seconds === 0 && soundAllowed && lastRemainingSeconds !== 0) {
+              document.getElementById('timerSound').play();
+            }
+          }
+
+          // Stores current paused state, remaining time
+          paused = data.paused;
+          lastRemainingSeconds = data.remaining_seconds;
+        })
+        // Log errors in console
+        .catch(err => console.error('Error fetching status:', err));
+    }
+    // Start Timer
+    function startTimer() {
+      fetch('/start', { method: 'POST' }) // Tell server to start timer
+        .then(() => updateStatus()); // update display
+    }
+
+    // Pause Timer
+    function pauseTimer() {
+      fetch('/pause', { method: 'POST' }) // Tell server to toggle pause timer
+        .then(() => updateStatus()); // update display
+    }
+
+    // Reset Timer
+    function resetTimer() {
+      fetch('/reset', { method: 'POST' }) // Tell server to reset timer
+        .then(() => updateStatus()); // update display
+    }
+
+    // New random tip
+    function getNewTip() {
+      fetch('/new_tip', { method: 'POST' }) // Ask server
+        .then(res => res.json()) // Convert to JSON
+        .then(data => {
+          const tipElement = document.getElementById('tip');
+          tipElement.style.opacity = 0; // Fade out animation
+          setTimeout(() => {
+            tipElement.textContent = 'Tip: ' + data.tip; // Change text
+            tipElement.style.opacity = 1; // Fade in animation
+          }, 200);
+        });
+    }
+
+    // Capitalizes first letter of string
+    function capitalize(s) {
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    // Update status every second
+    setInterval(updateStatus, 1000);
+
+    // Initial page load
+    updateStatus();
+</script>
+</body>
+</html>
